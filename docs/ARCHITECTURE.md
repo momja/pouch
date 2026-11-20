@@ -16,6 +16,7 @@ internal/server/
   config.go                Config struct + ConfigFromEnv (env vars only)
   server.go                Routes, static file serving with SPA fallback
   api.go                   REST handlers, response mapping, quick-add HTML page
+  rss.go                   RSS feed of the 50 most recently saved articles
   wallabag.go              Per-server HTTP client and OAuth token recovery
   progress.go              Scroll-memory store (JSON file under POUCH_DATA_DIR)
   notes.go                 Inline-note store (JSON file under POUCH_DATA_DIR)
@@ -81,6 +82,7 @@ docker-compose.example.yml Traefik-labelled reference deployment
 | `DELETE /api/entries/{id}/notes/{noteID}` | Remove a note |
 | `GET /api/state` | `{last: {id, progress} \| null}` — the last-open article, for resume-on-visit |
 | `DELETE /api/state/last` | Reader closed deliberately; forget the last-open article |
+| `GET /rss.xml` | RSS 2.0 over the latest 50 saves, including archived articles |
 | `GET /healthz` | Liveness |
 
 ### Scroll memory (`internal/server/progress.go`)

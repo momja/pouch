@@ -655,6 +655,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); padding: 0; back
   overflow-wrap: anywhere;
   user-select: all;
 }
+.rss-subscribe { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.rss-subscribe input { flex: 1 1 14rem; min-width: 0; color: var(--text); }
 .settings-section ol { color: var(--muted); font-size: 0.9rem; padding-left: 1.3rem; }
 .settings-section ol li { margin-bottom: 0.4rem; }
 .switch-row { display: flex; align-items: center; gap: 1rem; cursor: pointer; }

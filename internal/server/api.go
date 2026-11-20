@@ -98,8 +98,7 @@ func (s *Server) handleListEntries(w http.ResponseWriter, r *http.Request) {
 	if perPage < 1 || perPage > 100 {
 		perPage = 30
 	}
-	params := url.Values{"sort": {"created"}, "order": {"desc"}, "page": {strconv.Itoa(page)},
-		"perPage": {strconv.Itoa(perPage)}, "detail": {"metadata"}}
+	params := url.Values{"page": {strconv.Itoa(page)}, "perPage": {strconv.Itoa(perPage)}}
 	if archive >= 0 {
 		params.Set("archive", strconv.Itoa(archive))
 	}
@@ -109,8 +108,7 @@ func (s *Server) handleListEntries(w http.ResponseWriter, r *http.Request) {
 	if tag := q.Get("tag"); tag != "" {
 		params.Set("tags", tag)
 	}
-	var res wallabago.Entries
-	err := s.wallabag.getJSON(r.Context(), "/api/entries.json?"+params.Encode(), &res)
+	res, err := s.wallabag.listEntries(r.Context(), params)
 	if err != nil {
 		apiError(w, http.StatusBadGateway, err)
 		return

@@ -26,6 +26,8 @@ no frontend frameworks, no build step.
   - **In-app dialog** (`a` key, or the big button).
 - **The usual Wallabag verbs** — unread/starred/archive lists, tag filtering,
   star/archive/delete, pagination, client-side filtering.
+- **RSS feed** — copy the URL from Settings → RSS feed to subscribe to your 50
+  most recently saved articles, including archived ones.
 - **Finish detection** — scrolling to the end of an article marks it read
   (archives it). Toggleable in Settings → Reading.
 - **Scroll memory** — your position in each article is saved server-side

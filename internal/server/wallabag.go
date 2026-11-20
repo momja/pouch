@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Strubbl/wallabago/v9"
 )
 
 // wallabagClient owns its credentials and tokens; wallabago's global token
@@ -149,4 +151,13 @@ func (c *wallabagClient) getJSON(ctx context.Context, path string, dst any) erro
 		return errors.New("wallabag: invalid API response")
 	}
 	return nil
+}
+
+func (c *wallabagClient) listEntries(ctx context.Context, params url.Values) (wallabago.Entries, error) {
+	params.Set("sort", "created")
+	params.Set("order", "desc")
+	params.Set("detail", "metadata")
+	var entries wallabago.Entries
+	err := c.getJSON(ctx, "/api/entries.json?"+params.Encode(), &entries)
+	return entries, err
 }

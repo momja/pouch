@@ -33,6 +33,7 @@ func New(cfg Config) *http.Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
+	mux.HandleFunc("GET /rss.xml", s.handleRSS)
 	mux.HandleFunc("GET /api/entries", s.handleListEntries)
 	mux.HandleFunc("POST /api/entries", s.handleCreateEntry)
 	mux.HandleFunc("GET /api/entries/{id}", s.handleGetEntry)

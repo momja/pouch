@@ -3,7 +3,7 @@
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
-const VERSION = "1.3.1";
+const VERSION = "1.4.0";
 const PER_PAGE = 30;
 
 const FILTERS = {
@@ -1037,6 +1037,18 @@ function bindEvents() {
 
 function initSetupHelpers() {
   const origin = location.origin;
+  const rssURL = $("#rssURL");
+  rssURL.value = $("#rssFeedLink").href;
+  $("#copyRSSBtn").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(rssURL.value);
+      toast("Feed URL copied");
+    } catch {
+      rssURL.focus();
+      rssURL.select();
+      toast("Feed URL selected. Copy it to your reader.");
+    }
+  });
   $("#quickAddURL").textContent = `${origin}/api/quick-add?url=`;
   const bm = $("#bookmarklet");
   bm.href = `javascript:void(window.open('${origin}/api/quick-add?url='+encodeURIComponent(location.href),'_blank','noopener'))`;

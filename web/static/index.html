@@ -6,6 +6,7 @@
   <title>Pouch</title>
   <meta name="description" content="A cozy reading pouch for your Wallabag">
   <meta name="theme-color" content="#f6f3ec">
+  <link rel="alternate" type="application/rss+xml" title="Pouch RSS" href="/rss.xml" id="rssFeedLink">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -120,6 +121,15 @@
             <input type="checkbox" id="autoArchiveToggle">
             <span class="switch"></span>
           </label>
+        </section>
+
+        <section class="settings-section">
+          <h2>RSS feed</h2>
+          <p>Follow your 50 most recently saved articles, including archived ones.</p>
+          <div class="rss-subscribe">
+            <input class="code-line" type="url" id="rssURL" aria-label="RSS feed URL" readonly>
+            <button class="btn-ghost" id="copyRSSBtn" type="button">Copy feed URL</button>
+          </div>
         </section>
 
         <section class="settings-section">

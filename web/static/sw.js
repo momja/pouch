@@ -1,6 +1,6 @@
 /* Pouch service worker: network-first everywhere so deploys show up
    immediately; the cache is an offline fallback for the app shell. */
-const CACHE = "pouch-v2";
+const CACHE = "pouch-v3";
 const SHELL = ["/", "/style.css", "/app.js", "/manifest.webmanifest", "/icons/icon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -18,7 +18,7 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  if (url.pathname.startsWith("/api/")) return; // always live, never cached
+  if (url.pathname.startsWith("/api/") || url.pathname === "/rss.xml") return; // always live
 
   e.respondWith(
     fetch(e.request)
