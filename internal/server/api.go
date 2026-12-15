@@ -32,7 +32,7 @@ type entry struct {
 	Notes       []note   `json:"notes,omitempty"`    // full entry only
 }
 
-func fromItem(it wallabago.Item, withContent bool) entry {
+func (s *Server) fromItem(it wallabago.Item, withContent bool) entry {
 	e := entry{
 		ID:          it.ID,
 		Title:       it.Title,
@@ -43,6 +43,7 @@ func fromItem(it wallabago.Item, withContent bool) entry {
 		Starred:     it.IsStarred == 1,
 		Archived:    it.IsArchived == 1,
 		Tags:        []string{},
+		Progress:    s.progress.Get(it.ID),
 	}
 	if it.CreatedAt != nil && !it.CreatedAt.IsZero() {
 		e.CreatedAt = it.CreatedAt.Format(time.RFC3339)
@@ -55,6 +56,10 @@ func fromItem(it wallabago.Item, withContent bool) entry {
 	}
 	if withContent {
 		e.Content = it.Content
+		e.Notes = s.notes.List(it.ID)
+		e.NoteCount = len(e.Notes)
+	} else {
+		e.NoteCount = s.notes.Count(it.ID)
 	}
 	return e
 }
@@ -115,9 +120,7 @@ func (s *Server) handleListEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]entry, 0, len(res.Embedded.Items))
 	for _, it := range res.Embedded.Items {
-		e := fromItem(it, false)
-		e.NoteCount = s.notes.Count(it.ID)
-		items = append(items, e)
+		items = append(items, s.fromItem(it, false))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"page":  res.Page,
@@ -158,7 +161,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadGateway, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, fromItem(it, false))
+	writeJSON(w, http.StatusCreated, s.fromItem(it, false))
 }
 
 func entryID(r *http.Request) (int, error) {
@@ -178,11 +181,7 @@ func (s *Server) handleGetEntry(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadGateway, err)
 		return
 	}
-	e := fromItem(it, true)
-	e.Progress = s.progress.Get(id)
-	e.Notes = s.notes.List(id)
-	e.NoteCount = len(e.Notes)
-	writeJSON(w, http.StatusOK, e)
+	writeJSON(w, http.StatusOK, s.fromItem(it, true))
 }
 
 // PATCH /api/entries/{id} {"archive": 0|1, "starred": 0|1}
@@ -230,9 +229,7 @@ func (s *Server) handlePatchEntry(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadGateway, err)
 		return
 	}
-	e := fromItem(it, false)
-	e.NoteCount = s.notes.Count(id)
-	writeJSON(w, http.StatusOK, e)
+	writeJSON(w, http.StatusOK, s.fromItem(it, false))
 }
 
 // DELETE /api/entries/{id}
@@ -393,7 +390,7 @@ func (s *Server) handleTags(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleQuickAdd(w http.ResponseWriter, r *http.Request) {
 	rawURL := r.URL.Query().Get("url")
 	if rawURL == "" {
-		quickAddPage(w, http.StatusBadRequest, "Nothing to save", "No url parameter was given.", "")
+		quickAddPage(w, http.StatusBadRequest, "Nothing to save", "Share a link with Pouch or open Pouch to paste it.", "")
 		return
 	}
 	it, err := s.createEntry(r.Context(), rawURL, r.URL.Query().Get("tags"))
@@ -422,27 +419,33 @@ func quickAddPage(w http.ResponseWriter, status int, heading, detail, domain str
 }
 
 const quickAddHTML = `<!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pouch</title>
 <style>
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-         background: #f7f4ee; color: #1f1d1a;
+  :root { --accent: #a64731; --paper: #fcfaf5; --text: #201d18; --muted: #6f675a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --accent: #de9468; --paper: #131313; --text: #e7e4de; --muted: #aaa69e; }
+  }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
+         background: var(--paper); color: var(--text);
          font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-  .card { max-width: 26rem; margin: 1rem; padding: 2rem 2.2rem; text-align: center;
-          background: #fff; border: 1px solid #e4dfd4; border-radius: 14px; }
+  main { max-width: 24rem; padding: 1.5rem; text-align: center; }
   .badge { width: 3rem; height: 3rem; margin: 0 auto 1rem; display: grid; place-items: center;
-           background: #b4533a; color: #fff; font-size: 1.4rem; border-radius: 50%%; }
-  h1 { margin: 0 0 .5rem; font-size: 1.2rem; font-family: "Iowan Old Style", Palatino, Georgia, serif; }
+           background: var(--accent); color: var(--paper); font-size: 1.4rem; border-radius: 50%%; }
+  h1 { margin: 0 0 .5rem; font-size: 2rem; font-family: "Iowan Old Style", Palatino, Georgia, serif; }
   p { margin: .25rem 0; overflow-wrap: anywhere; }
-  .domain { color: #6e675c; font-size: .85rem; }
-  a { color: #b4533a; }
+  .domain { color: var(--muted); font-size: .9rem; }
+  a { display: inline-block; padding: .75rem 1.5rem; margin-top: 1.25rem; color: var(--accent);
+      font-weight: 600; text-underline-offset: 3px; }
 </style>
-<div class="card">
-  <div class="badge">%s</div>
+<main>
+  <div class="badge" aria-hidden="true">%s</div>
   <h1>%s</h1>
   <p>%s</p>
   %s
-  <p style="margin-top:1.2rem"><a href="/">Open Pouch</a></p>
-</div>
+  <a href="/#/unread">Open Pouch</a>
+</main>
+</html>
 `

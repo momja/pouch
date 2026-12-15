@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en" data-theme="paper">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pouch</title>
   <meta name="description" content="A cozy reading pouch for your Wallabag">
-  <meta name="theme-color" content="#f6f3ec">
+  <meta name="theme-color" content="#fcfaf5">
   <link rel="alternate" type="application/rss+xml" title="Pouch RSS" href="/rss.xml" id="rssFeedLink">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -28,9 +28,17 @@
       <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
       <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4L10.5 13.5"/><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></symbol>
-      <symbol id="i-type" viewBox="0 0 24 24"><path d="M5 7V5h14v2"/><path d="M12 5v14"/><path d="M9 19h6"/></symbol>
       <symbol id="i-note" viewBox="0 0 24 24"><path d="M20.5 4.5h-17v11h4v4l4.5-4h8.5z"/><path d="M8 9h8M8 12h5"/></symbol>
       <symbol id="i-pouch" viewBox="0 0 24 24"><path d="M9.5 4.5h5v6l-2.5-1.8-2.5 1.8z"/><path d="M4.5 11.5c-.4 4.5 1.8 8 7.5 8s7.9-3.5 7.5-8a1.8 1.8 0 0 0-1.8-1.6H6.3a1.8 1.8 0 0 0-1.8 1.6z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.6"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M6 10H4v11h16V10h-2"/></symbol>
+      <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4 11h11a5 5 0 0 1 0 10h-3M10 5l-6 6 6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     </defs>
   </svg>
 
@@ -42,7 +50,7 @@
         <a href="#/unread" data-route="unread"><svg class="icon"><use href="#i-inbox"/></svg>Unread<span class="count" data-count="unread"></span></a>
         <a href="#/starred" data-route="starred"><svg class="icon"><use href="#i-star"/></svg>Starred<span class="count" data-count="starred"></span></a>
         <a href="#/archive" data-route="archive"><svg class="icon"><use href="#i-archive"/></svg>Archive<span class="count" data-count="archive"></span></a>
-        <a href="#/all" data-route="all"><svg class="icon"><use href="#i-layers"/></svg>Everything<span class="count" data-count="all"></span></a>
+        <a href="#/all" data-route="all"><svg class="icon"><use href="#i-layers"/></svg>All articles<span class="count" data-count="all"></span></a>
       </nav>
       <div class="tags-block" id="tagsBlock" hidden>
         <h3>Tags</h3>
@@ -56,26 +64,38 @@
     <main class="main">
       <div id="listView" class="list-wrap">
         <header class="list-header">
-          <h1 id="listTitle">Unread</h1>
-          <span id="listCount" class="muted"></span>
-          <input id="searchInput" class="search" type="search" placeholder="Filter…" aria-label="Filter entries">
+          <div class="wordmark"><img src="/icons/icon.svg" alt="">Pouch</div>
+          <div class="heading"><h1 id="listTitle">Unread</h1><span id="listCount" aria-live="polite"></span></div>
+          <div class="search">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="searchInput" type="search" placeholder="Search unread" aria-label="Search unread" autocapitalize="off" enterkeyhint="search">
+          </div>
+          <button class="icon-btn" id="searchBtn" aria-label="Search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
+          <button id="searchCancel">Cancel</button>
+          <a class="icon-btn" id="settingsLink" href="#/settings" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg></a>
+          <button class="btn-ghost" id="tagBtn" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg>Tags<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+          <button id="activeTag" class="chip active" hidden><span></span><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
         </header>
-        <div id="activeTag" hidden style="margin-bottom:0.8rem"></div>
         <div class="entry-list" id="entryList"></div>
-        <div class="list-status" id="listStatus" hidden><div class="spinner"></div></div>
+        <div class="list-status" id="listStatus" role="status" aria-label="Loading articles" hidden><div class="spinner"></div></div>
         <div class="empty" id="emptyState" hidden>
           <svg class="icon"><use href="#i-pouch"/></svg>
           <h2 id="emptyTitle">The pouch is empty</h2>
           <p id="emptyText">Save a link to start reading.</p>
+          <button class="btn-ghost" id="emptyAction" hidden></button>
         </div>
         <button class="btn-ghost load-more" id="loadMore" hidden>Load more</button>
       </div>
 
       <div id="settingsView" class="settings-wrap" hidden>
-        <header class="list-header"><h1>Settings</h1></header>
+        <header class="list-header">
+          <button class="icon-btn" id="settingsBack" aria-label="Back to list"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
+          <h1>Settings</h1>
+        </header>
 
         <section class="settings-section">
           <h2>Appearance</h2>
+          <p class="type-sample">There is a reason the advice to “sleep on it” has survived centuries of folk wisdom.</p>
           <div class="settings-row">
             <span class="label">Background</span>
             <div class="swatches" id="themeSwatches">
@@ -98,11 +118,11 @@
           </div>
           <div class="settings-row">
             <span class="label">Text size — <span id="sizeLabel"></span></span>
-            <input type="range" id="sizeRange" min="15" max="24" step="1">
+            <input type="range" id="sizeRange" aria-label="Text size" min="15" max="24" step="1">
           </div>
           <div class="settings-row">
             <span class="label">Line spacing — <span id="lhLabel"></span></span>
-            <input type="range" id="lhRange" min="14" max="21" step="1">
+            <input type="range" id="lhRange" aria-label="Line spacing" min="14" max="21" step="1">
           </div>
           <div class="settings-row">
             <span class="label">Column width</span>
@@ -134,7 +154,7 @@
 
         <section class="settings-section">
           <h2>Saving links</h2>
-          <h3>From iOS (share sheet)</h3>
+          <details><summary>From iOS (share sheet)</summary>
           <p>Add Pouch to your iPhone's share sheet with a one-time Shortcut:</p>
           <ol>
             <li>Open <strong>Shortcuts</strong> and create a new shortcut.</li>
@@ -146,11 +166,14 @@
             <li>In the shortcut's settings, enable <strong>Show in Share Sheet</strong> (accept URLs &amp; Safari pages), and name it "Save to Pouch".</li>
           </ol>
           <p>Sharing any page → "Save to Pouch" now files it here.</p>
-          <h3>From Android</h3>
+          </details>
+          <details><summary>From Android</summary>
           <p>Install Pouch (browser menu → <em>Add to home screen</em>). It registers as a share target, so it shows up directly in the share sheet.</p>
-          <h3>From any desktop browser</h3>
+          </details>
+          <details><summary>From any desktop browser</summary>
           <p>Drag this bookmarklet to your bookmarks bar, then click it on any page:</p>
           <p><a class="bookmarklet" id="bookmarklet">➜ Pouch it</a></p>
+          </details>
         </section>
 
         <section class="settings-section">
@@ -161,88 +184,103 @@
     </main>
   </div>
 
-  <nav class="tabbar">
+  <nav class="tabbar" aria-label="Library">
     <button data-route="unread"><svg class="icon"><use href="#i-inbox"/></svg>Unread</button>
     <button data-route="starred"><svg class="icon"><use href="#i-star"/></svg>Starred</button>
     <button class="tab-add" id="addBtnMobile" aria-label="Save a link"><svg class="icon"><use href="#i-plus"/></svg></button>
     <button data-route="archive"><svg class="icon"><use href="#i-archive"/></svg>Archive</button>
-    <button data-route="settings"><svg class="icon"><use href="#i-gear"/></svg>Settings</button>
+    <button data-route="all"><svg class="icon"><use href="#i-layers"/></svg>All</button>
   </nav>
 
-  <section class="reader" id="reader" hidden>
+  <section class="reader" id="reader" aria-label="Reader" tabindex="-1" hidden>
     <header class="reader-bar">
-      <button class="icon-btn" id="backBtn" title="Back (Esc)"><svg class="icon"><use href="#i-back"/></svg></button>
-      <div class="spacer"></div>
-      <a class="icon-btn" id="openOriginal" target="_blank" rel="noopener" title="Open original"><svg class="icon"><use href="#i-external"/></svg></a>
-      <button class="icon-btn" id="starBtn" title="Star"><svg class="icon"><use href="#i-star"/></svg></button>
-      <button class="icon-btn" id="archiveBtn" title="Archive"><svg class="icon"><use href="#i-archive"/></svg></button>
-      <button class="icon-btn" id="deleteBtn" title="Delete"><svg class="icon"><use href="#i-trash"/></svg></button>
-      <button class="icon-btn" id="typoBtn" title="Typography &amp; theme"><svg class="icon"><use href="#i-type"/></svg></button>
+      <button class="icon-btn" id="backBtn" title="Back (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Back</span></button>
+      <button class="icon-btn" id="typoBtn" aria-label="Text and theme" aria-haspopup="dialog" title="Text and theme">Aa</button>
+      <button class="icon-btn" id="starBtn" title="Star"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
+      <button class="icon-btn" id="archiveBtn" title="Archive"><svg class="icon" aria-hidden="true"><use href="#i-archive"/></svg></button>
+      <button class="icon-btn" id="moreBtn" aria-label="More actions" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <div class="read-progress" id="readProgress" aria-hidden="true"></div>
     </header>
-    <div class="typo-panel" id="typoPanel" hidden>
-      <div class="typo-row">
-        <span class="label">Font</span>
-        <div class="pill-group" id="typoFontPills">
-          <button class="pill" data-font="serif">Serif</button>
-          <button class="pill" data-font="sans">Sans</button>
-          <button class="pill" data-font="humanist">Humanist</button>
-          <button class="pill" data-font="mono">Mono</button>
-        </div>
-      </div>
-      <div class="typo-row">
-        <span class="label">Size</span>
-        <input type="range" id="typoSizeRange" min="15" max="24" step="1">
-      </div>
-      <div class="typo-row">
-        <span class="label">Line spacing</span>
-        <input type="range" id="typoLhRange" min="14" max="21" step="1">
-      </div>
-      <div class="typo-row">
-        <span class="label">Width</span>
-        <div class="pill-group" id="typoMeasurePills">
-          <button class="pill" data-measure="36">Narrow</button>
-          <button class="pill" data-measure="42">Cozy</button>
-          <button class="pill" data-measure="50">Wide</button>
-        </div>
-      </div>
-      <div class="typo-row">
-        <span class="label">Background</span>
-        <div class="swatches" id="typoSwatches">
-          <button class="swatch" data-theme-pick="auto" title="Auto (match system)">Aa</button>
-          <button class="swatch" data-theme-pick="paper" title="Paper">Aa</button>
-          <button class="swatch" data-theme-pick="sepia" title="Sepia">Aa</button>
-          <button class="swatch" data-theme-pick="mist" title="Mist">Aa</button>
-          <button class="swatch" data-theme-pick="slate" title="Slate">Aa</button>
-          <button class="swatch" data-theme-pick="ink" title="Ink">Aa</button>
-        </div>
-      </div>
-    </div>
     <article class="article">
       <header>
-        <h1 class="art-title" id="artTitle"></h1>
         <div class="art-meta" id="artMeta"></div>
+        <h1 class="art-title" id="artTitle"></h1>
         <div class="art-tags" id="artTags"></div>
       </header>
       <div class="prose" id="artContent"></div>
       <div id="artEnd" aria-hidden="true"></div>
     </article>
-    <div class="read-progress" id="readProgress" aria-hidden="true"></div>
     <button class="note-add" id="noteAddBtn" hidden><svg class="icon"><use href="#i-note"/></svg>Note</button>
   </section>
 
-  <dialog id="addDialog">
-    <h2>Save a link</h2>
-    <form id="addForm">
-      <input type="url" id="addUrl" placeholder="https://example.com/article" required autocomplete="off" inputmode="url">
-      <input type="text" id="addTags" placeholder="tags, separated, by commas (optional)" autocomplete="off">
-      <div class="dialog-actions">
-        <button type="button" class="btn-ghost" id="addCancel">Cancel</button>
-        <button type="submit" class="btn-primary" id="addSubmit">Save</button>
+  <dialog class="typo-panel" id="typoPanel" aria-label="Text and theme">
+    <div class="dialog-head"><h2>Text and theme</h2><button class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="typo-row">
+      <span class="label">Font</span>
+      <div class="pill-group" id="typoFontPills">
+        <button class="pill" data-font="serif">Serif</button>
+        <button class="pill" data-font="sans">Sans</button>
+        <button class="pill" data-font="humanist">Humanist</button>
+        <button class="pill" data-font="mono">Mono</button>
       </div>
+    </div>
+    <div class="typo-row">
+      <span class="label">Text size <span id="typoSizeLabel"></span></span>
+      <input type="range" id="typoSizeRange" aria-label="Text size" min="15" max="24" step="1">
+    </div>
+    <div class="typo-row">
+      <span class="label">Line spacing <span id="typoLhLabel"></span></span>
+      <input type="range" id="typoLhRange" aria-label="Line spacing" min="14" max="21" step="1">
+    </div>
+    <div class="typo-row">
+      <span class="label">Width</span>
+      <div class="pill-group" id="typoMeasurePills">
+        <button class="pill" data-measure="36">Narrow</button>
+        <button class="pill" data-measure="42">Cozy</button>
+        <button class="pill" data-measure="50">Wide</button>
+      </div>
+    </div>
+    <div class="typo-row">
+      <span class="label">Background</span>
+      <div class="swatches" id="typoSwatches">
+        <button class="swatch" data-theme-pick="auto" title="Auto (match system)">Aa</button>
+        <button class="swatch" data-theme-pick="paper" title="Paper">Aa</button>
+        <button class="swatch" data-theme-pick="sepia" title="Sepia">Aa</button>
+        <button class="swatch" data-theme-pick="mist" title="Mist">Aa</button>
+        <button class="swatch" data-theme-pick="slate" title="Slate">Aa</button>
+        <button class="swatch" data-theme-pick="ink" title="Ink">Aa</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="tagDialog" aria-label="Filter by tag">
+    <div class="dialog-head"><h2>Filter by tag</h2><button class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="tag-list" id="tagOptions"></div>
+  </dialog>
+
+  <dialog id="actionsDialog" aria-labelledby="actionTitle">
+    <div class="dialog-head"><h2><span id="actionTitle"></span></h2><button class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="action-list">
+      <button id="moveBtn"><svg class="icon" aria-hidden="true"><use href="#i-archive"/></svg><span></span></button>
+      <a id="openOriginal" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>Open original</a>
+      <button id="copyLink"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy link</button>
+      <button id="shareLink"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>Share</button>
+      <button id="deleteBtn"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span></button>
+    </div>
+    <input id="manualCopy" aria-label="Article link" readonly hidden>
+  </dialog>
+
+  <dialog id="addDialog" aria-label="Save a link">
+    <div class="dialog-head"><h2>Save a link</h2><button class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <form id="addForm">
+      <label>Link<input type="url" id="addUrl" placeholder="https://example.com/article" required autocomplete="off" inputmode="url" autofocus></label>
+      <label>Tags <span class="muted">(optional)</span><input type="text" id="addTags" placeholder="Separate with commas" autocomplete="off" autocapitalize="off"></label>
+      <div id="addError" role="alert" hidden></div>
+      <button type="submit" class="btn-primary" id="addSubmit">Save link</button>
     </form>
   </dialog>
 
-  <div class="toast" id="toast" hidden></div>
+  <div class="toast" id="toast" hidden><span role="status"></span><button hidden>Undo</button></div>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

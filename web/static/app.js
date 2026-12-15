@@ -3,14 +3,14 @@
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 const PER_PAGE = 30;
 
 const FILTERS = {
   unread: { title: "Unread", emptyTitle: "The pouch is empty", emptyText: "Save a link to start reading." },
   starred: { title: "Starred", emptyTitle: "No stars yet", emptyText: "Star articles you love to find them here." },
   archive: { title: "Archive", emptyTitle: "Nothing archived", emptyText: "Finished reads land here." },
-  all: { title: "Everything", emptyTitle: "Nothing saved yet", emptyText: "Save your first link to get going." },
+  all: { title: "All articles", emptyTitle: "Nothing saved yet", emptyText: "Save your first link to get going." },
 };
 
 const state = {
@@ -22,6 +22,7 @@ const state = {
   pages: 1,
   total: 0,
   loading: false,
+  error: false,
   current: null, // entry open in the reader
   aborter: null,
 };
@@ -49,6 +50,8 @@ function resolvedTheme() {
 
 function applyPrefs() {
   const root = document.documentElement;
+  const reader = $("#reader");
+  const position = reader.scrollTop ? readerProgress() : 0;
   root.dataset.theme = resolvedTheme();
   root.style.setProperty("--reader-font", `var(--font-${prefs.font})`);
   root.style.setProperty("--reader-size", `${prefs.size}px`);
@@ -57,6 +60,8 @@ function applyPrefs() {
   const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
   $('meta[name="theme-color"]').setAttribute("content", bg);
   syncPrefControls();
+  if (position) reader.scrollTop = position * (reader.scrollHeight - reader.clientHeight);
+  if (state.current) paintProgress();
 }
 
 function syncPrefControls() {
@@ -65,8 +70,12 @@ function syncPrefControls() {
   $$(".pill[data-measure]").forEach((b) => b.classList.toggle("active", Number(b.dataset.measure) === prefs.measure));
   for (const id of ["sizeRange", "typoSizeRange"]) $(`#${id}`).value = prefs.size;
   for (const id of ["lhRange", "typoLhRange"]) $(`#${id}`).value = prefs.lh;
-  $("#sizeLabel").textContent = `${prefs.size}px`;
-  $("#lhLabel").textContent = (prefs.lh / 10).toFixed(1);
+  $("#typoSizeLabel").textContent = $("#sizeLabel").textContent = `${prefs.size}px`;
+  $("#typoLhLabel").textContent = $("#lhLabel").textContent = (prefs.lh / 10).toFixed(1);
+  $$(".swatch, .pill").forEach(b => {
+    if (b.title) b.ariaLabel = b.title;
+    b.setAttribute("aria-pressed", b.classList.contains("active"));
+  });
   $("#autoArchiveToggle").checked = prefs.autoArchive;
 }
 
@@ -123,12 +132,15 @@ function timeAgo(iso) {
   return "just now";
 }
 
-function toast(msg, ms = 2600) {
+function toast(msg, undo = null) {
   const el = $("#toast");
-  el.textContent = msg;
+  const btn = el.querySelector("button");
+  el.querySelector("span").textContent = msg;
+  btn.hidden = !undo;
+  btn.onclick = () => { el.hidden = true; undo(); };
   el.hidden = false;
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => { el.hidden = true; }, ms);
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.hidden = true; }, undo ? 5000 : 2600);
 }
 
 /* Strip scripts/handlers from wallabag content and polish media/links. */
@@ -167,81 +179,113 @@ function visibleItems() {
     it.tags.some((t) => t.toLowerCase().includes(q)));
 }
 
+function icon(name) {
+  return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+}
+
 function cardHTML(it) {
-  const meta = [
-    it.domain && `<span>${esc(it.domain)}</span>`,
-    it.readingTime > 0 && `<span class="dot"></span><span>${it.readingTime} min</span>`,
-    it.createdAt && `<span class="dot"></span><span>${timeAgo(it.createdAt)}</span>`,
-    it.noteCount > 0 && `<span class="dot"></span><span class="has-notes"><svg class="icon"><use href="#i-note"/></svg>${it.noteCount}</span>`,
-  ].filter(Boolean).join("");
-  const tags = it.tags.length
-    ? `<div class="card-tags">${it.tags.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>` : "";
   const thumb = it.preview
-    ? `<img class="thumb" src="${esc(it.preview)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
-  return `<article class="card${it.archived ? " archived" : ""}" data-id="${it.id}" tabindex="0" role="button" aria-label="${esc(it.title)}">
+    ? `<img class="thumb" src="${esc(it.preview)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "";
+  const progress = it.progress >= 0.01 && it.progress < PROGRESS_DONE;
+  const details = [
+    progress ? `<span class="resume">${Math.round(it.progress * 100)}% read</span>` : "",
+    it.readingTime > 0 && `<span>${icon("clock")}${it.readingTime} min</span>`,
+    it.noteCount > 0 && `<span class="has-notes" aria-label="${it.noteCount} notes">${icon("note")}${it.noteCount}</span>`,
+  ].filter(Boolean).join("");
+  const compact = !thumb && !details && !it.tags.length;
+  const tags = it.tags.slice(0, progress || it.noteCount ? 1 : 2);
+  return `<article class="card${it.archived ? " archived" : ""}${compact ? " compact" : ""}" data-id="${it.id}">
     <div class="card-body">
-      <h2 class="card-title">${esc(it.title)}</h2>
-      <div class="card-meta">${meta}</div>
-      ${tags}
-    </div>
-    <div class="card-side">
-      ${thumb}
-      <div class="card-actions">
-        <button class="icon-btn${it.starred ? " on" : ""}" data-action="star" title="${it.starred ? "Unstar" : "Star"}"><svg class="icon"><use href="#i-star"/></svg></button>
-        <button class="icon-btn${it.archived ? " on" : ""}" data-action="archive" title="${it.archived ? "Move to unread" : "Archive"}"><svg class="icon"><use href="#i-archive"/></svg></button>
-        <button class="icon-btn" data-action="delete" title="Delete"><svg class="icon"><use href="#i-trash"/></svg></button>
+      <div class="card-meta">
+        ${it.domain ? `<span class="source">${esc(it.domain)}</span>` : ""}
+        ${it.createdAt ? `<time datetime="${esc(it.createdAt)}">${timeAgo(it.createdAt)}</time>` : ""}
       </div>
+      <h2 class="card-title"><a href="#/read/${it.id}">${esc(it.title)}</a></h2>
+    </div>
+    ${thumb}
+    <div class="card-foot">
+      ${details}
+      <div class="card-tags">${tags.map(t => `<button class="chip" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+      <button class="icon-btn${it.starred ? " on" : ""}" data-action="star" title="${it.starred ? "Unstar" : "Star"}">${icon("star")}</button>
+      <button class="icon-btn" data-action="more" aria-haspopup="dialog" aria-label="More actions for ${esc(it.title)}">${icon("more")}</button>
     </div>
   </article>`;
 }
 
 function renderList() {
   const items = visibleItems();
-  $("#entryList").innerHTML = items.map(cardHTML).join("");
-  const empty = items.length === 0 && !state.loading;
+  const list = $("#entryList");
+  const focus = document.activeElement;
+  const id = focus.closest(".card")?.dataset.id;
+  list.innerHTML = items.map(cardHTML).join("");
+  if (id) {
+    const selector = focus.dataset.action ? `[data-action="${focus.dataset.action}"]` : "a";
+    list.querySelector(`[data-id="${id}"] ${selector}`)?.focus({ preventScroll: true });
+  }
+  const empty = !items.length && !state.loading && (state.error || state.page >= state.pages);
+  const filtered = !!(state.query.trim() || state.tag);
   $("#emptyState").hidden = !empty;
   if (empty) {
     const f = FILTERS[state.filter];
-    $("#emptyTitle").textContent = state.query ? "No matches" : f.emptyTitle;
-    $("#emptyText").textContent = state.query ? "Try a different filter." : f.emptyText;
+    const action = $("#emptyAction");
+    $("#emptyTitle").textContent = state.error ? "Couldn’t load articles" : filtered ? "No matches" : f.emptyTitle;
+    $("#emptyText").textContent = state.error ? "Check your connection and try again." : filtered ? "Try another search or clear your filters." : f.emptyText;
+    action.hidden = !state.error && !filtered && !["unread", "all"].includes(state.filter);
+    action.textContent = state.error ? "Try again" : filtered ? "Clear filters" : "Save a link";
   }
-  $("#loadMore").hidden = state.page >= state.pages || state.loading;
-  $("#listCount").textContent = state.total > 0 ? String(state.total) : "";
+  $("#loadMore").hidden = state.page >= state.pages || state.loading || (empty && state.error);
+  $("#loadMore").textContent = state.error ? "Try again" : "Load more";
+  $("#listCount").textContent = state.query.trim() ? items.length : state.total || "";
 }
 
+// Observe each page afresh. A fast response can hide and show the button
+// within one frame when the search matches very few articles.
+const moreObserver = new IntersectionObserver(entries => {
+  if (entries[0].isIntersecting && !state.error) $("#loadMore").click();
+});
+
 async function loadEntries(reset = true) {
-  if (state.aborter) state.aborter.abort();
+  state.aborter?.abort();
   const aborter = new AbortController();
   state.aborter = aborter;
+  state.loading = true;
+  state.error = false;
   if (reset) {
     state.items = [];
-    state.page = 1;
+    state.page = 0;
     state.total = 0;
     renderList();
   }
-  state.loading = true;
+  moreObserver.disconnect();
+  $("#loadMore").hidden = true;
   $("#listStatus").hidden = false;
   try {
-    const params = new URLSearchParams({ filter: state.filter, page: state.page, perPage: PER_PAGE });
+    const params = new URLSearchParams({ filter: state.filter, page: state.page + 1, perPage: PER_PAGE });
     if (state.tag) params.set("tag", state.tag);
     const data = await api(`/api/entries?${params}`, { signal: aborter.signal });
     if (aborter.signal.aborted) return;
-    state.items = state.page === 1 ? data.items : state.items.concat(data.items);
+    const existing = new Set(state.items.map(it => it.id));
+    state.items.push(...data.items.filter(it => !existing.has(it.id)));
+    state.page = data.page;
     state.pages = data.pages;
     state.total = data.total;
-  } catch (err) {
-    if (aborter.signal.aborted) return;
-    toast(`Couldn't load entries: ${err.message}`);
+  } catch {
+    if (!aborter.signal.aborted) state.error = true;
   } finally {
     if (!aborter.signal.aborted) {
       state.loading = false;
       $("#listStatus").hidden = true;
       renderList();
+      if (!$("#loadMore").hidden) moreObserver.observe($("#loadMore"));
     }
   }
 }
 
-async function refreshCounts() {
+const desktop = matchMedia("(min-width: 901px)");
+desktop.addEventListener("change", refreshCounts);
+
+function refreshCounts() {
+  if (!desktop.matches) return;
   for (const f of ["unread", "starred", "archive", "all"]) {
     api(`/api/entries?filter=${f}&perPage=1`)
       .then((d) => { $(`[data-count="${f}"]`).textContent = d.total > 0 ? d.total : ""; })
@@ -252,47 +296,83 @@ async function refreshCounts() {
 async function loadTags() {
   try {
     const tags = await api("/api/tags");
-    $("#tagsBlock").hidden = tags.length === 0;
-    $("#tagList").innerHTML = tags
-      .map((t) => `<button class="chip${state.tag === t.label ? " active" : ""}" data-tag="${esc(t.label)}">${esc(t.label)}</button>`)
-      .join("");
-  } catch { /* tags are decorative; ignore failures */ }
+    $("#tagsBlock").hidden = $("#tagBtn").hidden = !tags.length;
+    const html = tags.map(t => `<button class="chip" data-tag="${esc(t.label)}">${esc(t.label)}</button>`).join("");
+    $("#tagList").innerHTML = $("#tagOptions").innerHTML = html;
+    syncTags();
+  } catch { /* The list still works without tag suggestions. */ }
+}
+
+function syncTags() {
+  $("#activeTag").hidden = !state.tag;
+  $("#activeTag span").textContent = state.tag;
+  $("#activeTag").ariaLabel = `Clear tag ${state.tag}`;
+  $$(".tag-list button").forEach(b => {
+    b.classList.toggle("active", b.dataset.tag === state.tag);
+    b.setAttribute("aria-pressed", b.dataset.tag === state.tag);
+  });
 }
 
 function setTag(tag) {
   state.tag = tag;
-  const bar = $("#activeTag");
-  if (tag) {
-    bar.hidden = false;
-    bar.innerHTML = `Filtering by <span class="chip active" style="pointer-events:none">${esc(tag)}</span>
-      <button class="btn-ghost" id="clearTag" style="padding:0.2rem 0.7rem;font-size:0.8rem">Clear</button>`;
-    $("#clearTag").onclick = () => { setTag(null); loadEntries(); loadTags(); };
-  } else {
-    bar.hidden = true;
-    bar.innerHTML = "";
+  syncTags();
+  if (!$("#settingsView").hidden) location.hash = `#/${state.filter}`;
+  window.scrollTo(0, 0);
+  loadEntries();
+}
+
+function setSearch(value) {
+  state.query = value;
+  if ($("#searchInput").value !== value) $("#searchInput").value = value;
+  window.scrollTo(0, 0);
+  renderList();
+}
+
+function showSearch(open) {
+  $("#listView").classList.toggle("searching", open);
+  if (open) $("#searchInput").focus();
+  else {
+    if (state.query) setSearch("");
+    $("#searchInput").blur();
   }
-  loadTags();
 }
 
 /* ---------- Entry actions (shared by list + reader) ---------- */
 
 function itemById(id) {
-  return state.items.find((it) => it.id === id) || (state.current?.id === id ? state.current : null);
+  return state.current?.id === id ? state.current : state.items.find(it => it.id === id);
 }
 
-function applyItemUpdate(updated) {
-  const idx = state.items.findIndex((it) => it.id === updated.id);
-  const matchesFilter =
-    (state.filter === "unread" && !updated.archived) ||
-    (state.filter === "archive" && updated.archived) ||
-    (state.filter === "starred" && updated.starred) ||
-    state.filter === "all";
-  if (idx >= 0) {
-    if (matchesFilter) state.items[idx] = { ...state.items[idx], ...updated };
-    else { state.items.splice(idx, 1); state.total = Math.max(0, state.total - 1); }
+function matchesList(it) {
+  if (state.tag && !it.tags.includes(state.tag)) return false;
+  return (state.filter === "unread" && !it.archived) ||
+    (state.filter === "archive" && it.archived) ||
+    (state.filter === "starred" && it.starred) || state.filter === "all";
+}
+
+function removeItem(id) {
+  const idx = state.items.findIndex(it => it.id === id);
+  if (idx < 0) return;
+  state.items.splice(idx, 1);
+  state.total = Math.max(0, state.total - 1);
+  // A removal shifts the next page forward. Refill the incomplete page,
+  // deduplicating by ID, so the next article doesn't slip through the gap.
+  if (state.page < state.pages) {
+    state.page = Math.floor(state.items.length / PER_PAGE);
+    if (state.loading) loadEntries(false);
+  }
+}
+
+function applyItemUpdate(updated, insertAt = 0) {
+  const item = state.items.find(it => it.id === updated.id);
+  if (!matchesList(updated)) removeItem(updated.id);
+  else if (item) Object.assign(item, updated);
+  else {
+    state.items.splice(insertAt, 0, updated);
+    state.total++;
   }
   if (state.current?.id === updated.id) {
-    state.current = { ...state.current, ...updated };
+    Object.assign(state.current, updated);
     syncReaderButtons();
   }
   renderList();
@@ -305,40 +385,120 @@ async function toggleStar(id) {
   try {
     const updated = await api(`/api/entries/${id}`, { method: "PATCH", body: JSON.stringify({ starred: it.starred ? 0 : 1 }) });
     applyItemUpdate(updated);
-    toast(updated.starred ? "Starred" : "Star removed");
-  } catch (err) { toast(`Failed: ${err.message}`); }
+    if (state.filter === "starred" && !updated.starred) toast("Star removed");
+  } catch { toast("Couldn’t update the star. Try again."); }
 }
 
-async function toggleArchive(id) {
-  const it = itemById(id);
-  if (!it) return;
+async function setArchived(id, archive, { automatic = false, undoAt } = {}) {
+  const idx = state.items.findIndex(it => it.id === id);
+  if (state.current?.id === id) disarmFinishDetection();
   try {
-    const updated = await api(`/api/entries/${id}`, { method: "PATCH", body: JSON.stringify({ archive: it.archived ? 0 : 1 }) });
-    applyItemUpdate(updated);
-    toast(updated.archived ? "Archived" : "Moved to unread");
-  } catch (err) { toast(`Failed: ${err.message}`); }
+    const updated = await api(`/api/entries/${id}`, { method: "PATCH", body: JSON.stringify({ archive: Number(archive) }) });
+    applyItemUpdate(updated, undoAt);
+    const message = automatic ? "Marked as read" : archive ? "Archived" : "Moved to unread";
+    const undo = undoAt === undefined ? () => setArchived(id, !archive, { undoAt: Math.max(idx, 0) }) : null;
+    toast(message, undo);
+  } catch { toast("Couldn’t move this article. Try again."); }
 }
 
-/* Two-step delete: first tap arms the button, second tap within 3s deletes. */
-function requestDelete(id, btn) {
-  if (btn.dataset.armed) { doDelete(id); return; }
-  btn.dataset.armed = "1";
-  btn.style.color = "var(--accent)";
-  btn.title = "Tap again to delete";
-  toast("Tap delete again to confirm");
-  setTimeout(() => { delete btn.dataset.armed; btn.style.color = ""; btn.title = "Delete"; }, 3000);
+// A deliberate left drag moves an article. Vertical scrolling, pinching,
+// taps and swipes that reverse before release leave the list alone.
+function bindSwipe(list) {
+  let swipe;
+  const threshold = 96;
+  function finish(commit) {
+    if (!swipe) return;
+    const { card, ready } = swipe;
+    swipe = null;
+    card.style.transform = "";
+    card.classList.remove("swiping", "ready");
+    const it = itemById(Number(card.dataset.id));
+    if (commit && ready && card.isConnected && it) setArchived(it.id, !it.archived);
+  }
+  list.addEventListener("pointerdown", e => {
+    finish(false);
+    const card = e.target.closest(".card");
+    if (!card || !e.isPrimary || e.pointerType !== "touch" || e.target.closest("button")) return;
+    swipe = { card, id: e.pointerId, x: e.clientX, y: e.clientY };
+  });
+  list.addEventListener("pointermove", e => {
+    if (swipe?.id !== e.pointerId) return;
+    const { card, x, y } = swipe;
+    const dx = x - e.clientX;
+    if (!card.classList.contains("swiping")) {
+      if (Math.abs(dx) < 10) return;
+      if (dx < 0 || dx < Math.abs(y - e.clientY) * 2) return finish(false);
+      list.setPointerCapture(e.pointerId);
+      card.classList.add("swiping");
+    }
+    swipe.ready = dx >= threshold;
+    card.classList.toggle("ready", swipe.ready);
+    card.style.transform = `translateX(-${Math.min(120, Math.max(0, dx))}px)`;
+  });
+  list.addEventListener("pointerup", e => { if (swipe?.id === e.pointerId) finish(true); });
+  list.addEventListener("pointercancel", () => finish(false));
+}
+
+function openActions(it) {
+  const dialog = $("#actionsDialog");
+  $("#actionTitle").textContent = it.title;
+  $("#manualCopy").hidden = true;
+  $("#openOriginal").href = it.url;
+  $("#openOriginal").onclick = () => dialog.close();
+  $("#moveBtn").hidden = !$("#reader").hidden;
+  $("#moveBtn span").textContent = it.archived ? "Move to unread" : "Archive";
+  $("#moveBtn use").setAttribute("href", it.archived ? "#i-restore" : "#i-archive");
+  $("#moveBtn").onclick = () => { dialog.close(); setArchived(it.id, !it.archived); };
+  $("#copyLink").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(it.url);
+      dialog.close();
+      toast("Link copied");
+    } catch {
+      const field = $("#manualCopy");
+      field.hidden = false;
+      field.value = it.url;
+      field.select();
+    }
+  };
+  $("#shareLink").hidden = !navigator.share;
+  $("#shareLink").onclick = async () => {
+    dialog.close();
+    try { await navigator.share({ url: it.url, title: it.title }); }
+    catch (err) { if (err.name !== "AbortError") toast("Couldn’t share this link."); }
+  };
+  const label = $("#deleteBtn span");
+  let timer;
+  label.textContent = "Delete";
+  dialog.onclose = () => clearTimeout(timer);
+  $("#deleteBtn").onclick = () => {
+    if (timer) {
+      dialog.close();
+      doDelete(it.id);
+      return;
+    }
+    label.textContent = "Tap again to delete permanently";
+    timer = setTimeout(() => {
+      label.textContent = "Delete";
+      timer = null;
+    }, 3000);
+  };
+  dialog.showModal();
 }
 
 async function doDelete(id) {
   try {
     await api(`/api/entries/${id}`, { method: "DELETE" });
-    state.items = state.items.filter((it) => it.id !== id);
-    state.total = Math.max(0, state.total - 1);
-    if (state.current?.id === id) closeReader();
+    removeItem(id);
+    if (state.current?.id === id) {
+      state.current = null; // Don't re-save progress for a deleted article.
+      leaveOverlay();
+    }
     renderList();
     refreshCounts();
+    loadTags();
     toast("Deleted");
-  } catch (err) { toast(`Failed: ${err.message}`); }
+  } catch { toast("Couldn’t delete this article. Try again."); }
 }
 
 /* ---------- Scroll memory ---------- */
@@ -348,6 +508,7 @@ async function doDelete(id) {
    server keeps the furthest position per entry (conflict rule) and remembers
    the last-open article so a plain visit resumes it (see resumeOrRoute). */
 const PROGRESS_DONE = 0.98; // past this, treat the article as finished
+let lastReport = Promise.resolve();
 let progressSent = 0;       // last fraction reported for the open entry
 let progressTimer = null;
 let progressRAF = 0;
@@ -368,12 +529,13 @@ function reportProgress({ beacon = false, force = false } = {}) {
   const p = readerProgress();
   if (!force && Math.abs(p - progressSent) < 0.01) return;
   progressSent = p;
+  it.progress = Math.max(it.progress || 0, p);
   const url = `/api/entries/${it.id}/progress`;
   const body = JSON.stringify({ progress: p });
   if (beacon && navigator.sendBeacon) {
     navigator.sendBeacon(url, new Blob([body], { type: "application/json" }));
   } else {
-    fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+    lastReport = fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
   }
 }
 
@@ -409,20 +571,12 @@ function armFinishDetection() {
     finishObserver = new IntersectionObserver((entries) => {
       if (!entries[0].isIntersecting) return;
       const cur = state.current;
-      if (!cur || cur.archived || !prefs.autoArchive) return;
+      if (cur !== it || cur.archived || !prefs.autoArchive) return;
       disarmFinishDetection();
-      autoArchive(cur.id);
+      setArchived(cur.id, true, { automatic: true });
     }, { root: $("#reader") });
     finishObserver.observe($("#artEnd"));
   }, 2000);
-}
-
-async function autoArchive(id) {
-  try {
-    const updated = await api(`/api/entries/${id}`, { method: "PATCH", body: JSON.stringify({ archive: 1 }) });
-    applyItemUpdate(updated);
-    toast("Marked as read");
-  } catch { /* keep quiet; the archive button still works */ }
 }
 
 /* Wallabag stores a placeholder body when it couldn't fetch a page
@@ -445,12 +599,21 @@ function syncReaderButtons() {
   $("#starBtn").classList.toggle("on", it.starred);
   $("#starBtn").title = it.starred ? "Unstar" : "Star";
   $("#archiveBtn").classList.toggle("on", it.archived);
+  $("#archiveBtn use").setAttribute("href", it.archived ? "#i-restore" : "#i-archive");
   $("#archiveBtn").title = it.archived ? "Move to unread" : "Archive";
 }
 
+let readerRequest = null;
+
 async function openReader(id) {
+  const request = new AbortController();
+  readerRequest = request;
+  $("#app").inert = $(".tabbar").inert = true;
+  $("#backBtn span").textContent = state.filter === "all" ? "All" : FILTERS[state.filter].title;
+  $("#starBtn").disabled = $("#archiveBtn").disabled = $("#moreBtn").disabled = true;
   const readerEl = $("#reader");
   readerEl.hidden = false;
+  readerEl.focus({ preventScroll: true });
   document.body.style.overflow = "hidden";
   $("#artTitle").textContent = "";
   $("#artMeta").innerHTML = "";
@@ -458,12 +621,14 @@ async function openReader(id) {
   $("#artContent").innerHTML = '<div class="spinner" style="margin:3rem auto"></div>';
   paintProgress(0);
   try {
-    const it = await api(`/api/entries/${id}`);
+    const it = await api(`/api/entries/${id}`, { signal: request.signal });
+    if (request.signal.aborted) return;
     if (looksUnretrieved(it)) {
       // Wallabag has no readable copy — bounce straight to the source.
       // Clear last-open first so a later visit doesn't resume into the bounce.
       fetch("/api/state/last", { method: "DELETE" }).catch(() => {});
       closeReader();
+      history.replaceState(null, "", `#/${state.filter}`);
       window.location.href = it.url;
       return;
     }
@@ -474,8 +639,8 @@ async function openReader(id) {
     if (it.readingTime > 0) bits.push(`<span class="dot"></span><span>${it.readingTime} min read</span>`);
     if (it.createdAt) bits.push(`<span class="dot"></span><span>saved ${timeAgo(it.createdAt)}</span>`);
     $("#artMeta").innerHTML = bits.join("");
-    $("#artTags").innerHTML = it.tags.map((t) => `<span class="chip" style="pointer-events:none">${esc(t)}</span>`).join("");
-    $("#openOriginal").href = it.url;
+    $("#artTags").innerHTML = it.tags.map(t => `<span class="chip">${esc(t)}</span>`).join("");
+    $("#starBtn").disabled = $("#archiveBtn").disabled = $("#moreBtn").disabled = false;
     artHTML = sanitize(it.content) || `<p class="muted">No stored content. <a href="${esc(it.url)}" target="_blank" rel="noopener">Read the original ↗</a></p>`;
     notes = it.notes || [];
     pendingNote = null;
@@ -492,36 +657,57 @@ async function openReader(id) {
     progressSent = saved;
     if (saved > 0 && saved < PROGRESS_DONE) {
       requestAnimationFrame(() => {
+        if (request.signal.aborted) return;
         readerEl.scrollTop = saved * (readerEl.scrollHeight - readerEl.clientHeight);
         paintProgress();
       });
     }
     armFinishDetection();
   } catch (err) {
-    $("#artContent").innerHTML = `<p class="muted">Couldn't load this entry: ${esc(err.message)}</p>`;
+    if (request.signal.aborted) return;
+    $("#artContent").innerHTML = '<p>Couldn’t load this article.</p><button class="btn-ghost">Try again</button>';
+    $("#artContent button").onclick = () => openReader(id);
+  }
+}
+
+function leaveOverlay() {
+  if (history.state?.fromList) history.back();
+  else {
+    history.replaceState(null, "", `#/${state.filter}`);
+    route();
   }
 }
 
 function closeReader() {
+  readerRequest?.abort();
   disarmFinishDetection();
-  // Flush the final position, then clear last-open: a deliberate close means
-  // the next plain visit should show the list, not resume this article.
-  reportProgress();
   clearTimeout(progressTimer);
   progressTimer = null;
-  if (state.current) fetch("/api/state/last", { method: "DELETE" }).catch(() => {});
+  const it = state.current;
+  if (it) {
+    reportProgress();
+    const item = state.items.find(x => x.id === it.id);
+    if (item && it.progress !== item.progress) {
+      item.progress = it.progress;
+      renderList();
+    }
+    lastReport.then(() => {
+      if (!state.current) fetch("/api/state/last", { method: "DELETE", keepalive: true }).catch(() => {});
+    });
+  }
+  const restoreFocus = $("#reader").matches(":focus-within");
   $("#reader").hidden = true;
-  $("#typoPanel").hidden = true;
+  $("#typoPanel").close();
+  $("#actionsDialog").close();
   $("#noteAddBtn").hidden = true;
+  $("#app").inert = $(".tabbar").inert = false;
   document.body.style.overflow = "";
+  if (it && restoreFocus) $(`.card[data-id="${it.id}"] a`)?.focus({ preventScroll: true });
   notes = [];
   pendingNote = null;
   editingNote = 0;
   selRange = null;
   state.current = null;
-  if (location.hash.startsWith("#/read/")) {
-    history.replaceState(null, "", `#/${state.filter}`);
-  }
 }
 
 /* ---------- Inline notes ---------- */
@@ -667,11 +853,7 @@ function renderCards() {
   for (const n of [...notes].sort((a, b) => a.start - b.start)) {
     placeCard(art, anchorOf(art, n.id), noteCard(n));
   }
-  if (pendingNote) {
-    const card = composerCard();
-    placeCard(art, anchorOf(art, 0), card);
-    card.querySelector("textarea").focus();
-  }
+  if (pendingNote) placeCard(art, anchorOf(art, 0), composerCard());
 }
 
 /* Full repaint: highlights change (note added, deleted, composer opened). */
@@ -691,6 +873,7 @@ function renderNotes() {
   markRanges(pieces, ranges);
   renderCards();
   reader.scrollTop = keep;
+  if (pendingNote) focusComposer();
 }
 
 function syncNoteCount() {
@@ -701,12 +884,14 @@ function syncNoteCount() {
 
 async function saveNote(body) {
   if (!pendingNote || !state.current || !body.trim()) return;
-  const { start, end, quote } = pendingNote;
+  const draft = pendingNote;
+  const { start, end, quote } = draft;
   try {
     const created = await api(`/api/entries/${state.current.id}/notes`, {
       method: "POST",
       body: JSON.stringify({ start, end, quote, body: body.trim() }),
     });
+    if (pendingNote !== draft) return;
     notes.push(created);
     pendingNote = null;
     renderNotes();
@@ -721,6 +906,7 @@ async function updateNote(id, body) {
       method: "PATCH",
       body: JSON.stringify({ body: body.trim() }),
     });
+    if (editingNote !== id) return;
     notes = notes.map((n) => (n.id === id ? saved : n));
     editingNote = 0;
     renderCards();
@@ -731,6 +917,7 @@ async function deleteNote(id) {
   if (!state.current) return;
   try {
     await api(`/api/entries/${state.current.id}/notes/${id}`, { method: "DELETE" });
+    if (!notes.some(n => n.id === id)) return;
     notes = notes.filter((n) => n.id !== id);
     renderNotes();
     syncNoteCount();
@@ -751,10 +938,16 @@ function armNoteDelete(id, btn) {
   }, 3000);
 }
 
+function focusComposer() {
+  const field = $(".note-input");
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: "center" });
+}
+
 function focusNote(id) {
   const card = $(`#artContent .note-card[data-note="${id}"]`);
   if (!card) return;
-  card.scrollIntoView({ block: "center", behavior: "smooth" });
+  card.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   card.classList.remove("flash");
   void card.offsetWidth; // restart the animation
   card.classList.add("flash");
@@ -769,7 +962,7 @@ function onNoteClick(e) {
     switch (act.dataset.noteAct) {
       case "save-new": saveNote(body()); break;
       case "cancel-new": pendingNote = null; renderNotes(); break;
-      case "edit": editingNote = id; renderCards(); break;
+      case "edit": editingNote = id; renderCards(); focusComposer(); break;
       case "cancel-edit": editingNote = 0; renderCards(); break;
       case "save-edit": updateNote(id, body()); break;
       case "delete": armNoteDelete(id, act); break;
@@ -788,8 +981,11 @@ function positionNoteButton() {
   const w = btn.offsetWidth;
   const h = btn.offsetHeight;
   btn.style.left = `${Math.min(innerWidth - w - 8, Math.max(8, rect.left + rect.width / 2 - w / 2))}px`;
+  const bottom = $("#reader").getBoundingClientRect().bottom;
+  if (rect.bottom < 0 || rect.top > bottom) { btn.style.visibility = "hidden"; return; }
+  btn.style.visibility = "";
   const above = rect.top - h - 10;
-  btn.style.top = `${above > 8 ? above : Math.min(innerHeight - h - 8, rect.bottom + 10)}px`;
+  btn.style.top = `${above > 8 ? above : Math.min(bottom - h - 8, rect.bottom + 10)}px`;
 }
 
 function updateNoteButton() {
@@ -798,7 +994,7 @@ function updateNoteButton() {
   const sel = getSelection();
   const inArticle = (n) =>
     art.contains(n) && !(n.nodeType === 1 ? n : n.parentElement)?.closest(".note-card");
-  if ($("#reader").hidden || pendingNote || !sel?.rangeCount || sel.isCollapsed) { btn.hidden = true; return; }
+  if ($("#reader").hidden || pendingNote || editingNote || !sel?.rangeCount || sel.isCollapsed) { btn.hidden = true; return; }
   const range = sel.getRangeAt(0);
   if (!inArticle(range.startContainer) || !inArticle(range.endContainer)) { btn.hidden = true; return; }
   const quote = plainText(range.cloneContents());
@@ -834,31 +1030,38 @@ function cancelNoteEditing() {
 /* ---------- Add flow ---------- */
 
 function openAddDialog(url = "", tags = "") {
-  $("#addUrl").value = url;
-  $("#addTags").value = tags;
+  if (!$("#addSubmit").disabled) {
+    $("#addError").hidden = true;
+    $("#addUrl").value = url;
+    $("#addTags").value = tags;
+  }
   $("#addDialog").showModal();
 }
 
 async function submitAdd(url, tags) {
   const btn = $("#addSubmit");
+  if (btn.disabled) return;
+  $("#addError").hidden = true;
+  $("#addUrl").value = url;
+  $("#addTags").value = tags;
+  $("#addUrl").readOnly = $("#addTags").readOnly = true;
   btn.disabled = true;
   btn.textContent = "Saving…";
   try {
     const created = await api("/api/entries", { method: "POST", body: JSON.stringify({ url, tags }) });
     $("#addDialog").close();
-    if (state.filter === "unread" || state.filter === "all") {
-      state.items.unshift(created);
-      state.total += 1;
-      renderList();
-    }
-    refreshCounts();
+    applyItemUpdate(created);
+    if (state.loading || state.error) loadEntries();
     loadTags();
-    toast(`Saved: ${created.title}`);
-  } catch (err) {
-    toast(`Couldn't save: ${err.message}`);
+    toast("Saved to Pouch");
+  } catch {
+    if (!$("#addDialog").open) $("#addDialog").showModal();
+    $("#addError").hidden = false;
+    $("#addError").textContent = "Couldn’t save this link. Check the address and your connection, then try again.";
   } finally {
+    $("#addUrl").readOnly = $("#addTags").readOnly = false;
     btn.disabled = false;
-    btn.textContent = "Save";
+    btn.textContent = "Save link";
   }
 }
 
@@ -884,39 +1087,43 @@ function handleShareTarget() {
 
 function route() {
   const hash = location.hash || "#/unread";
-  if (hash.startsWith("#/read/")) {
-    const id = Number(hash.slice(7));
-    if (id) openReader(id);
-    // Direct link (or redirect bounce-back): hydrate the list behind the reader.
-    if (state.items.length === 0 && !state.loading) loadEntries();
-    return;
-  }
+  const readerID = Number(hash.match(/^#\/read\/(\d+)$/)?.[1]);
   if (!$("#reader").hidden) closeReader();
-  const name = hash.slice(2) || "unread";
+  const name = readerID ? state.filter : hash.slice(2) || "unread";
   const isSettings = name === "settings";
   $("#settingsView").hidden = !isSettings;
   $("#listView").hidden = isSettings;
-  $$("[data-route]").forEach((el) => el.classList.toggle("active", el.dataset.route === name));
-  if (!isSettings) {
-    const known = FILTERS[name] ? name : "unread";
-    const changed = state.filter !== known;
-    state.filter = known;
-    $("#listTitle").textContent = FILTERS[known].title;
-    if (changed || state.items.length === 0) {
-      state.query = "";
-      $("#searchInput").value = "";
-      loadEntries();
-    }
+  $$("[data-route]").forEach(el => {
+    el.classList.toggle("active", el.dataset.route === name);
+    if (el.dataset.route === name) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  });
+  if (isSettings) {
+    window.scrollTo(0, 0);
+    return;
   }
+  const known = Object.hasOwn(FILTERS, name) ? name : "unread";
+  const changed = state.filter !== known;
+  state.filter = known;
+  const title = FILTERS[known].title;
+  $("#listTitle").textContent = title;
+  $("#searchInput").ariaLabel = $("#searchInput").placeholder = `Search ${title.toLowerCase()}`;
+  if (changed) {
+    showSearch(false);
+    state.tag = null;
+    syncTags();
+    window.scrollTo(0, 0);
+  }
+  if (changed || !state.aborter) loadEntries();
+  if (readerID) openReader(readerID);
 }
 
-/* On a plain visit (no hash at all), resume the article that was last open
-   at its stored position; anything explicit — #/starred, #/read/…, the /add
-   share target — is honored as requested. Finished articles don't resume. */
+/* On a plain visit resume an unfinished article. Explicit routes always win. */
 async function resumeOrRoute() {
   if (!location.hash) {
     try {
       const st = await api("/api/state");
+      if (location.hash) return;
       if (st.last && st.last.progress < PROGRESS_DONE) {
         history.replaceState(null, "", `#/read/${st.last.id}`);
       }
@@ -930,74 +1137,84 @@ async function resumeOrRoute() {
 function bindEvents() {
   window.addEventListener("hashchange", route);
 
-  $("#addBtn").onclick = () => openAddDialog();
-  $("#addBtnMobile").onclick = () => openAddDialog();
-  $("#addCancel").onclick = () => $("#addDialog").close();
+  $("#addBtn").onclick = $("#addBtnMobile").onclick = () => openAddDialog();
+  for (const dialog of $$("dialog")) {
+    dialog.querySelector("[data-close]").onclick = () => dialog.close();
+    dialog.addEventListener("click", e => {
+      if (e.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+    });
+  }
   $("#addForm").addEventListener("submit", (e) => {
     e.preventDefault();
     submitAdd($("#addUrl").value.trim(), $("#addTags").value.trim());
   });
 
-  $$(".tabbar [data-route]").forEach((btn) => {
-    btn.onclick = () => { location.hash = `#/${btn.dataset.route}`; };
+  $$(".tabbar [data-route]").forEach(btn => {
+    btn.onclick = () => {
+      const hash = `#/${btn.dataset.route}`;
+      if (location.hash === hash) window.scrollTo(0, 0);
+      else location.hash = hash;
+    };
   });
+  $("#settingsBack").onclick = leaveOverlay;
 
-  $("#entryList").addEventListener("click", (e) => {
-    const actionBtn = e.target.closest("[data-action]");
-    const card = e.target.closest(".card");
-    if (!card) return;
-    const id = Number(card.dataset.id);
-    if (actionBtn) {
-      e.stopPropagation();
-      if (actionBtn.dataset.action === "star") toggleStar(id);
-      else if (actionBtn.dataset.action === "archive") toggleArchive(id);
-      else if (actionBtn.dataset.action === "delete") requestDelete(id, actionBtn);
-      return;
-    }
-    location.hash = `#/read/${id}`;
+  // Match native Back for in-app opens, even if the app started without a hash.
+  for (const root of [$("#entryList"), $("#settingsLink")]) {
+    root.addEventListener("click", e => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      const link = e.target.closest("a");
+      if (!link) return;
+      e.preventDefault();
+      if (!location.hash) history.replaceState(null, "", "#/unread");
+      history.pushState({ fromList: true }, "", link.hash);
+      route();
+    });
+  }
+  bindSwipe($("#entryList"));
+  $("#entryList").addEventListener("click", e => {
+    const btn = e.target.closest("[data-action]");
+    if (!btn) return;
+    const id = Number(btn.closest(".card").dataset.id);
+    if (btn.dataset.action === "star") toggleStar(id);
+    else openActions(itemById(id));
   });
-  $("#entryList").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.classList.contains("card")) {
-      location.hash = `#/read/${e.target.dataset.id}`;
-    }
-  });
+  $("#entryList").addEventListener("error", e => {
+    if (e.target.matches(".thumb")) e.target.remove();
+  }, true);
 
-  $("#tagList").addEventListener("click", (e) => {
-    const chip = e.target.closest("[data-tag]");
-    if (!chip) return;
-    setTag(state.tag === chip.dataset.tag ? null : chip.dataset.tag);
-    if (!FILTERS[state.filter]) location.hash = "#/all";
-    else loadEntries();
+  $("#tagBtn").onclick = () => $("#tagDialog").showModal();
+  $("#activeTag").onclick = () => setTag(null);
+  for (const el of [$("#tagList"), $("#tagOptions"), $("#entryList")]) {
+    el.addEventListener("click", e => {
+      const chip = e.target.closest("[data-tag]");
+      if (!chip) return;
+      $("#tagDialog").close();
+      setTag(state.tag === chip.dataset.tag ? null : chip.dataset.tag);
+    });
+  }
+  $("#searchBtn").onclick = () => showSearch(true);
+  $("#searchCancel").onclick = () => showSearch(false);
+  $("#searchInput").addEventListener("input", e => setSearch(e.target.value));
+  $("#searchInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") e.target.blur();
   });
-
-  $("#searchInput").addEventListener("input", (e) => {
-    state.query = e.target.value;
-    renderList();
-  });
-
+  $("#emptyAction").onclick = () => {
+    if (state.error) loadEntries(state.page === 0);
+    else if (state.query.trim() || state.tag) {
+      showSearch(false);
+      if (state.tag) setTag(null);
+    } else openAddDialog();
+  };
   $("#loadMore").onclick = () => {
-    if (state.page < state.pages && !state.loading) {
-      state.page += 1;
-      loadEntries(false);
-    }
+    if (state.page < state.pages && !state.loading) loadEntries(false);
   };
-  new IntersectionObserver((entries) => {
-    if (entries[0].isIntersecting) $("#loadMore").click();
-  }).observe($("#loadMore"));
-
-  $("#backBtn").onclick = () => closeReader();
+  $("#backBtn").onclick = leaveOverlay;
   $("#starBtn").onclick = () => state.current && toggleStar(state.current.id);
-  $("#archiveBtn").onclick = () => state.current && toggleArchive(state.current.id);
-  $("#deleteBtn").onclick = (e) => state.current && requestDelete(state.current.id, e.currentTarget);
-  $("#typoBtn").onclick = (e) => {
-    e.stopPropagation();
-    $("#typoPanel").hidden = !$("#typoPanel").hidden;
-  };
-  $("#reader").addEventListener("click", (e) => {
-    if (!$("#typoPanel").hidden && !e.target.closest(".typo-panel") && !e.target.closest("#typoBtn")) {
-      $("#typoPanel").hidden = true;
-    }
-  });
+  $("#archiveBtn").onclick = () => state.current && setArchived(state.current.id, !state.current.archived);
+  $("#moreBtn").onclick = () => state.current && openActions(state.current);
+  $("#typoBtn").onclick = () => $("#typoPanel").showModal();
   $("#reader").addEventListener("scroll", onReaderScroll, { passive: true });
 
   // Inline notes: selection → floating button → composer card in the flow.
@@ -1023,15 +1240,17 @@ function bindEvents() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (!$("#typoPanel").hidden) { $("#typoPanel").hidden = true; return; }
+      if ($("dialog[open]")) return;
       if (cancelNoteEditing()) return;
-      if (!$("#reader").hidden) closeReader();
+      if (!$("#reader").hidden) leaveOverlay();
+      else showSearch(false);
       return;
     }
-    const typing = /^(input|textarea|select)$/i.test(document.activeElement?.tagName || "") || $("#addDialog").open;
+    const typing = /^(input|textarea|select)$/i.test(document.activeElement?.tagName || "") || $("dialog[open]");
     if (typing) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "a") { e.preventDefault(); openAddDialog(); }
-    if (e.key === "/") { e.preventDefault(); $("#searchInput").focus(); }
+    if (e.key === "/" && $("#reader").hidden && !$("#listView").hidden) { e.preventDefault(); showSearch(true); }
   });
 }
 

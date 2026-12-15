@@ -96,7 +96,8 @@ positions in memory only. Conflict rule per project owner: **furthest wins** —
 `Set` never lets a stored position move backward. `GET /api/entries/{id}`
 merges the stored position into the entry JSON as `progress`. Deleting an
 entry drops its position; nothing is ever pruned otherwise (the file stays
-tiny — one number per article ever opened).
+tiny — one number per article ever opened). The list, create and patch responses
+also include nonzero progress, so showing it in the library needs no extra requests.
 
 ### Inline notes (`internal/server/notes.go`)
 
@@ -124,8 +125,13 @@ same-origin scripts.
 No frameworks, no build step. `app.js` is an ES module with:
 
 - **Hash routing**: `#/unread` `#/starred` `#/archive` `#/all` `#/settings`
-  `#/read/{id}`. The reader is a full-screen overlay; closing it rewrites the hash
-  back to the active list.
+  `#/read/{id}`. The reader is a full-screen overlay. In-app opens push a
+  history entry so Back returns to the same list and scroll position. Direct
+  opens fall back to the active list. Leaving aborts any pending article load.
+- **Library**: mobile and desktop share the same list. Tag filtering runs
+  upstream. Search matches loaded titles, domains and tags, and more pages
+  load as the bottom of the results comes into view. A left swipe or the
+  actions menu toggles archive status. Undo sends the inverse patch.
 - **Share target shim**: manifest `share_target` does `GET /add?url&text&title`.
   On boot, `handleShareTarget()` detects `location.pathname === "/add"`, extracts
   the first http(s) URL from the params, `history.replaceState`s back to `/`, and
@@ -158,8 +164,8 @@ No frameworks, no build step. `app.js` is an ES module with:
   Verified against the owner's real wallabag.it library (60 entries: 9 broken
   all caught, 0 false positives).
 - **Scroll memory** (`readerProgress`/`reportProgress` + `resumeOrRoute`):
-  the reader's scroll fraction is painted onto `#readProgress` (a 2px
-  hairline fixed to the bottom edge, `transform: scaleX`) on every frame, and
+  the reader's scroll fraction is painted onto `#readProgress` (a thin
+  line on the toolbar, `transform: scaleX`) on every frame, and
   reported to `POST /api/entries/{id}/progress` at most every 2.5 s, plus a
   `sendBeacon` flush on `pagehide`/`visibilitychange`. `openReader` restores
   the stored fraction (skipped when ≥ 0.98 — finished articles restart at the
@@ -198,7 +204,7 @@ strings.
 ## Design language
 
 Warm editorial, not Material: serif display type (Iowan Old Style/Palatino stack),
-clay-red accent (`#b0523a`), soft parchment surfaces, 12 px radii, restrained
+clay-red accent (`#a64731`), soft parchment surfaces, 12 px radii, restrained
 shadows. Icons are a hand-drawn inline SVG sprite (1.8 px strokes, round caps) in
 `index.html`. The app icon is a tilted page dropping into a smiling pouch
 (`web/static/icons/icon.svg`); PNGs are rendered from it with

@@ -24,8 +24,12 @@ no frontend frameworks, no build step.
     natively in the share menu.
   - **Bookmarklet** for any desktop browser (drag it from Settings).
   - **In-app dialog** (`a` key, or the big button).
-- **The usual Wallabag verbs** — unread/starred/archive lists, tag filtering,
-  star/archive/delete, pagination, client-side filtering.
+- **Library** — browse Unread, Starred, Archive or All. Tap a tag to filter,
+  or search by title, site or tag within the current list.
+- **One-handed controls** — swipe left to archive an article or return it to
+  Unread. Tap Undo to reverse a move, including automatic archiving. The
+  three-dot menu also offers the original link, copy, share (where supported)
+  and two-step deletion.
 - **RSS feed** — copy the URL from Settings → RSS feed to subscribe to your 50
   most recently saved articles, including archived ones.
 - **Finish detection** — scrolling to the end of an article marks it read
@@ -34,8 +38,8 @@ no frontend frameworks, no build step.
   (as a fraction, so it transfers between devices) and restored when you reopen
   it; a plain visit to the site resumes the article you were last reading. If
   two browsers disagree, the furthest position wins.
-- **Reading progress** — a single quiet hairline along the bottom edge fills
-  left-to-right as you read.
+- **Reading progress** — a thin line along the reader toolbar fills as you
+  read. Unfinished articles show the percentage read in the library.
 - **Inline notes** — highlight a passage, write what you think, and the remark
   waits in the margin next time you open the article. Stored server-side, so
   the notes follow you between devices.
