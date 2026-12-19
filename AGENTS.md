@@ -62,11 +62,15 @@ sips -z 180 180 icon-512.png --out apple-touch-icon.png
 
 ## Service worker gotcha
 
-`sw.js` is **network-first for everything** (cache is only an offline
-fallback), so deploys show up on the next reload. History: v1 used
+`sw.js` is **network-first for the shell and API reads** (cache is only an
+offline fallback), so deploys show up on the next reload. History: v1 used
 stale-while-revalidate for assets, which served a one-deploy-old app.js and
 broke a feature test — don't reintroduce cache-first without a cache-busting
 scheme. Bump the `CACHE` name when changing the SHELL list or the strategy.
+The article/list/thumbnail offline cache lives separately in
+`pouch-offline-v1` with IndexedDB size metadata and a hard 10 MiB LRU budget;
+activation must preserve it when pruning old shell caches, and article-body
+images must never be added to it.
 
 ## Deployment
 

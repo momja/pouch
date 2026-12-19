@@ -47,6 +47,9 @@ no frontend frameworks, no build step.
   contents" placeholder — or a bot wall it mistook for the page ("Access
   Denied", Cloudflare's "Just a moment…") — opening the entry redirects
   straight to the source URL.
+- **Offline reading** — previously opened article text, list pages and headline
+  thumbnails stay available offline in a 10 MB cache that evicts the least
+  recently used items. Images inside articles are not cached.
 - **Installable PWA** with offline app shell.
 - Cross-platform: it's a web app — anything with a browser, desktop or mobile.
 

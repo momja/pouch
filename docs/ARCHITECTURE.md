@@ -26,7 +26,7 @@ web/
     index.html             Full markup for every view + inline SVG icon sprite
     style.css              Hand-rolled design system (themes as CSS vars)
     app.js                 SPA: hash router, state, rendering, prefs
-    sw.js                  Service worker (network-first, cache = offline fallback)
+    sw.js                  Service worker (network-first shell + bounded offline cache)
     manifest.webmanifest   PWA manifest incl. share_target
     icons/                 icon.svg + PNGs rendered from it
 Dockerfile                 Two-stage build → alpine, non-root, healthcheck
@@ -119,6 +119,29 @@ the deployment's job (private network / reverse proxy).
 so client routes (notably `/add`, the share-target action) resolve. The fallback
 response carries a CSP that allows remote images (article content) but only
 same-origin scripts.
+
+### Offline cache (`web/static/sw.js`)
+
+The service worker is network-first when online: the app shell (separate
+`pouch-v4` cache) and successful GETs for `/api/entries` (lists),
+`/api/entries/{id}` (full article text), `/api/tags` and `/api/state` are cached,
+with the live response winning whenever it succeeds. Offline (or when upstream
+returns 5xx) those API requests fall back to the cached copy; mutations, notes
+and `/rss.xml` always stay live.
+
+List card headline thumbnails (`entry.preview`) are sent to the worker with
+`postMessage({type: "cache-thumb", url})` and stored in the same offline cache.
+Images inside article content are never cached: cross-origin image requests are
+served from cache only if already there as a thumbnail, otherwise they pass
+straight through.
+
+The offline cache (`pouch-offline-v1` Cache Storage) is bounded to **10 MiB**.
+Body byte sizes plus key length are tracked per item in IndexedDB
+(`pouch-offline-meta`); before a put, least-recently-used items are deleted
+until the new item fits (a single item over the limit is skipped). Opaque no-cors
+thumbnail responses hide their byte size and are charged a 128 KiB estimate.
+Hit entries refresh their `lastUsed` timestamp; activation reconciles metadata
+with the cache and preserves the offline cache across shell-cache bumps.
 
 ## Frontend
 

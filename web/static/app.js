@@ -3,7 +3,7 @@
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 const PER_PAGE = 30;
 
 const FILTERS = {
@@ -113,6 +113,19 @@ async function api(path, opts = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`);
   return data;
+}
+
+/* Ask the service worker to keep list headline thumbnails for offline use.
+   Article-body images are intentionally never sent to the cache. */
+function cacheThumbnails(items) {
+  if (!("serviceWorker" in navigator)) return;
+  const urls = [...new Set(items.map((it) => it.preview).filter(Boolean))];
+  if (!urls.length) return;
+  navigator.serviceWorker.ready.then((reg) => {
+    const sw = reg.active || navigator.serviceWorker.controller;
+    if (!sw) return;
+    for (const url of urls) sw.postMessage({ type: "cache-thumb", url });
+  }).catch(() => {});
 }
 
 /* ---------- Helpers ---------- */
@@ -266,6 +279,7 @@ async function loadEntries(reset = true) {
     if (aborter.signal.aborted) return;
     const existing = new Set(state.items.map(it => it.id));
     state.items.push(...data.items.filter(it => !existing.has(it.id)));
+    cacheThumbnails(data.items);
     state.page = data.page;
     state.pages = data.pages;
     state.total = data.total;
@@ -665,7 +679,8 @@ async function openReader(id) {
     armFinishDetection();
   } catch (err) {
     if (request.signal.aborted) return;
-    $("#artContent").innerHTML = '<p>Couldn’t load this article.</p><button class="btn-ghost">Try again</button>';
+    const offline = /offline/i.test(err?.message || "");
+    $("#artContent").innerHTML = `<p>${offline ? "This article isn’t available offline yet." : "Couldn’t load this article."}</p><button class="btn-ghost">Try again</button>`;
     $("#artContent button").onclick = () => openReader(id);
   }
 }
